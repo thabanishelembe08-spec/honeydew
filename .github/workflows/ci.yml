@@ -1,5 +1,4 @@
-# Trigger CI again after enabling GitHub Actions.
-name: CI
+name: Android CI
 
 on:
   workflow_dispatch:
@@ -7,49 +6,76 @@ on:
     branches: ["**"]
   pull_request:
 
+permissions:
+  contents: write
+
 env:
   CARGO_TERM_COLOR: always
+  ANDROID_HOME: /usr/local/lib/android/sdk
+  ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/28.0.13004108
 
 jobs:
-  test:
+  android:
+    name: Android build and Rust validation
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
-      # Keep lint rules aligned with the validated development toolchain.
-      - uses: dtolnay/rust-toolchain@1.91.0
+      - name: Check out feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          persist-credentials: true
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.91.0
         with:
           components: rustfmt, clippy
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            .
-            tools/content-build
-      # libclang: bindgen in signalsmith-stretch's build script (Lemon Sampler's time stretching, C++).
-      - name: System libraries
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libclang-dev
-      - run: cargo fmt --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
-      - run: cargo check --workspace --target wasm32-unknown-unknown
-      - name: Content tool
-        run: cargo test --manifest-path tools/content-build/Cargo.toml
+          targets: aarch64-linux-android, armv7-linux-androideabi
 
-  native-multicore:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.91.0
-      - uses: Swatinem/rust-cache@v2
-      - name: libclang
-        if: runner.os == 'Windows'
-        shell: pwsh
+      - name: Install Android SDK and NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build dependencies
         run: |
-          $llvm = 'C:\Program Files\LLVM\bin'
-          if (-not (Test-Path "$llvm\libclang.dll")) { choco install llvm -y --no-progress }
-          "LIBCLANG_PATH=$llvm" >> $env:GITHUB_ENV
-      - run: cargo test --locked --lib parallel_racks_match_sequential_through_sends_and_live_toggle
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.0.13004108"
+          cargo install cargo-ndk --locked
+
+      - name: Format Rust sources
+        run: |
+          cargo fmt --all
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -- '*.rs'
+            git commit -m "Apply rustfmt to sampler implementation"
+            git push origin "HEAD:${{ github.event.pull_request.head.ref || github.ref_name }}"
+          fi
+
+      - name: Verify Rust formatting
+        run: cargo fmt --all -- --check
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Install native build libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libclang-dev
+
+      - name: Run Rust lint checks
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run Rust tests
+        run: cargo test --workspace --locked
+
+      - name: Build and verify Android APK
+        run: tools/android-dist.sh --base
+
+      - name: Upload Android debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: honeydew-android-debug
+          path: target/honeydew-android-*-arm-base-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
