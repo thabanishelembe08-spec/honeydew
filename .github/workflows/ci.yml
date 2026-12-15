@@ -6,6 +6,12 @@ on:
     branches: ["**"]
   pull_request:
 
+# A push and its matching pull_request event must not compile the same commit twice.
+# Keep only the newest run for this feature branch.
+concurrency:
+  group: android-ci-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
@@ -18,7 +24,7 @@ jobs:
   android:
     name: Android build and Rust validation
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 60
     steps:
       - name: Check out feature branch
         uses: actions/checkout@v4
@@ -38,15 +44,26 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Cache Gradle dependencies
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Install Android SDK and NDK
         uses: android-actions/setup-android@v4
         with:
           packages: ''
 
+      - name: Cache cargo-ndk installer
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: cargo-ndk-${{ runner.os }}-v1
+
       - name: Install Android build dependencies
         run: |
           sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.0.13004108"
-          cargo install cargo-ndk --locked
+          if ! command -v cargo-ndk >/dev/null 2>&1; then
+            cargo install cargo-ndk --locked
+          fi
 
       - name: Format changed Rust sources
         run: |
