@@ -1,3 +1,4 @@
+# Trigger CI again after enabling GitHub Actions.
 name: CI
 
 on:
