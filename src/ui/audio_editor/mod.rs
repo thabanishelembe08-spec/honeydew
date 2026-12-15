@@ -666,7 +666,7 @@ impl AudioEditor {
                 s.sample_rate,
                 tempo,
                 slot.params[2],
-                stretch,
+                stretch / 2.0_f64.powf(slot.file.clip_pitch_semitones.clamp(-48.0, 48.0) / 12.0),
                 slot.file.reverse,
             );
             (w.per_beat > 0.0 && w.per_beat.is_finite()).then_some(w)

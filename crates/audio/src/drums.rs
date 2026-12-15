@@ -238,6 +238,8 @@ struct Voice {
 pub struct PadSampler {
     pads: Vec<Pad>,
     voices: Vec<Voice>,
+    /// Per-pad playback pitch ratio (used by audio clips independently of STR1).
+    pitch: Vec<f64>,
     /// The channel Pitch Bend ratio 2^w.
     bend: f64,
     sample_rate: f32,
@@ -250,6 +252,7 @@ impl PadSampler {
     pub fn new(pads: Vec<Pad>, sample_rate: f32) -> Self {
         Self {
             voices: vec![Voice::default(); pads.len() * VOICES_PER_PAD],
+            pitch: vec![1.0; pads.len()],
             soloed: pads.iter().any(|p| p.params[SOLO] > 0.5),
             pads,
             bend: 1.0,
@@ -306,6 +309,16 @@ impl PadSampler {
     pub fn set_bend(&mut self, v: f32) {
         if v.is_finite() {
             self.bend = f64::from(4.0 * v.clamp(0.0, 1.0) - 2.0).exp2();
+        }
+    }
+
+    /// Sets a pad's independent playback pitch ratio. Existing voices follow it on the next audio block.
+    /// Invalid and out-of-domain values are ignored; no allocation or locking occurs.
+    pub fn set_pitch(&mut self, pad: usize, ratio: f64) {
+        if ratio.is_finite() && (1.0 / 16.0..=16.0).contains(&ratio)
+            && let Some(pitch) = self.pitch.get_mut(pad)
+        {
+            *pitch = ratio;
         }
     }
 
@@ -461,8 +474,8 @@ impl PadSampler {
         let pan = 2.0 * params[PAN] - 1.0;
         let out = [level * (1.0 - pan.max(0.0)), level * (1.0 + pan.min(0.0))];
         // Speed: exp2f(s/12), s = trunc(fma_f32(v, 48, −24)) whole semitones.
-        let step = speed_ratio(params[SPEED]) * self.bend * rate * f64::from(sample.sample_rate())
-            / f64::from(self.sample_rate);
+        let step = speed_ratio(params[SPEED]) * self.bend * self.pitch[pad] * rate
+            * f64::from(sample.sample_rate()) / f64::from(self.sample_rate);
         let (decay, sustain, release) = (
             coefficient(params[EG_D], 50.0),
             params[EG_S],

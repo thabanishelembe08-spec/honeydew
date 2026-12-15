@@ -785,6 +785,13 @@ fn write_slot(
         writer.f64(file.stretch_ratio)?;
         writer.f64(file.pitch_semitones)
     })?;
+    // Independent clip sampler pitch settings. STR1 remains untouched.
+    if file.clip_pitch_semitones != 0.0 {
+        writer.chunk(*b"HPCH", |writer| writer.f64(file.clip_pitch_semitones.clamp(-48.0, 48.0)))?;
+    }
+    if file.clip_pitch_range != 2 {
+        writer.chunk(*b"HPRG", |writer| writer.u8(file.clip_pitch_range.clamp(1, 48)))?;
+    }
     // PTH1 holds only a shorthand into the content or user root, or a library folder's file by its own path
     // (`read::writable`); any other sample is not saved.
     if let Some(path) = file.path.as_ref().filter(|p| writable(p)) {

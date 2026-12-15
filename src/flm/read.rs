@@ -707,6 +707,8 @@ impl Reader {
                         slot.file.raw_strc = Raw(Some(child.payload.to_vec()));
                     }
                 }
+                b"HPCH" => slot.file.clip_pitch_semitones = child.reader().f64_or(0.0).clamp(-48.0, 48.0),
+                b"HPRG" => slot.file.clip_pitch_range = child.reader().u8_or(2).clamp(1, 48),
                 b"PTH1" => slot.file.path = child.reader().content_path16().ok().filter(writable),
                 b"PATH" => {
                     slot.file.path = child.reader().content_path::<2048>().ok().filter(writable)

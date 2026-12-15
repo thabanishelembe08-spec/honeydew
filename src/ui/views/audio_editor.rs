@@ -42,6 +42,29 @@ impl State {
     }
 }
 
+/// Draws the independent bipolar Audio Clip Sampler PITCH dial.
+fn pitch_knob(ui: &mut egui::Ui, id: Id, value: &mut f64, range: f64) -> bool {
+    let before = *value;
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::drag());
+    let start_id = id.with("drag_start");
+    if response.drag_started() {
+        ui.data_mut(|data| data.insert_temp(start_id, *value));
+    }
+    if response.dragged() {
+        let start = ui.data(|data| data.get_temp::<f64>(start_id)).unwrap_or(*value);
+        *value = (start - f64::from(response.drag_delta().y) * range / 72.0).clamp(-range, range);
+    }
+    let painter = ui.painter();
+    let center = rect.center();
+    painter.circle_filled(center, 13.0, ui.visuals().widgets.inactive.bg_fill);
+    painter.circle_stroke(center, 13.0, egui::Stroke::new(1.0, ui.visuals().widgets.inactive.fg_stroke.color));
+    let angle = -std::f32::consts::FRAC_PI_2 + (*value as f32 / range as f32) * std::f32::consts::PI * 0.75;
+    let end = center + egui::vec2(angle.cos(), angle.sin()) * 9.0;
+    painter.line_segment([center, end], egui::Stroke::new(2.0, ui.visuals().text_color()));
+    response.on_hover_text(format!("PITCH: {:+.2} semitones", *value));
+    *value != before
+}
+
 /// Draws `channel`'s audio editor in `app.regions.editor`, on the clip it holds for the channel (the app points it at the
 /// playlist's current clip, [`super::Slots::follow`], which collapses the editor once that clip is gone).
 pub fn show(state: &mut State, ui: &mut egui::Ui, app: &mut AppCtx, channel: usize) -> Option<Nav> {
@@ -62,10 +85,58 @@ pub fn show(state: &mut State, ui: &mut egui::Ui, app: &mut AppCtx, channel: usi
         previewing: app.previewing,
         covered: app.covered,
     };
-    let mut ui = ui.new_child(
+    let mut root = ui.new_child(
+        UiBuilder::new()
+            .id(("audio_editor_controls", channel))
+            .max_rect(app.regions.editor),
+    );
+    let mut pitch_changed = false;
+    if let Some(slot) = app.song.channels[at.0].lanes[at.1].clips.iter_mut()
+        .find(|clip| clip.id == at.2)
+        .and_then(|clip| clip.file.sample.as_deref_mut())
+    {
+        root.horizontal(|ui| {
+            ui.label("PITCH");
+            let range = f64::from(slot.file.clip_pitch_range.clamp(1, 48));
+            pitch_changed |= pitch_knob(ui, Id::new(("audio_clip_pitch", at.0, at.1, at.2)),
+                &mut slot.file.clip_pitch_semitones, range);
+            ui.label(format!("{:+.2} st", slot.file.clip_pitch_semitones));
+            ui.separator();
+            ui.label("PITCH RANGE");
+            egui::ComboBox::from_id_salt(("audio_clip_pitch_range", at.0, at.1, at.2))
+                .selected_text(format!("{} semitones", slot.file.clip_pitch_range))
+                .show_ui(ui, |ui| {
+                    for range in [1_u8, 2, 3, 6, 12, 24, 48] {
+                        if ui.selectable_value(&mut slot.file.clip_pitch_range, range, format!("{} semitones", range)).changed() {
+                            slot.file.clip_pitch_semitones = slot.file.clip_pitch_semitones
+                                .clamp(-f64::from(range), f64::from(range));
+                            pitch_changed = true;
+                        }
+                    }
+                });
+        });
+    }
+    if pitch_changed {
+        let (tempo, bar_beats) = (app.song.tempo_bpm, app.song.time_sig.bar_beats());
+        if let Some(clip) = app.song.channels[at.0].lanes[at.1].clips.iter_mut().find(|clip| clip.id == at.2)
+            && let (Some(slot), Some(wave)) = (clip.file.sample.as_deref(), sample.as_ref())
+        {
+            let pitch = 2.0_f64.powf(slot.file.clip_pitch_semitones.clamp(-48.0, 48.0) / 12.0);
+            let speed = honeydew_audio::sample_edit::speed_ratio(slot.params[2]);
+            let beats = tempo * wave.data.frames() as f64
+                / (f64::from(wave.data.sample_rate) * 60.0 * speed * pitch);
+            if beats.is_finite() && beats > 0.0 {
+                clip.file.source_len_beats = beats;
+                clip.fit_loop(bar_beats);
+            }
+        }
+        app.song_edited(true);
+    }
+    let editor_rect = root.available_rect_before_wrap();
+    let mut ui = root.new_child(
         UiBuilder::new()
             .id(("audio_editor", channel))
-            .max_rect(app.regions.editor),
+            .max_rect(editor_rect),
     );
     // The grid size is an app setting (#53): the snap menu's pick is saved with the settings.
     state.editor.snap.size = app.settings.grid_size;
