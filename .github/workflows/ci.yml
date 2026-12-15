@@ -39,7 +39,9 @@ jobs:
           java-version: "17"
 
       - name: Install Android SDK and NDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
 
       - name: Install Android build dependencies
         run: |
