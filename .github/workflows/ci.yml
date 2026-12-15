@@ -32,6 +32,12 @@ jobs:
           components: rustfmt, clippy
           targets: aarch64-linux-android, armv7-linux-androideabi
 
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - name: Install Android SDK and NDK
         uses: android-actions/setup-android@v3
 
