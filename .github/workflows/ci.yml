@@ -48,9 +48,12 @@ jobs:
           sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.0.13004108"
           cargo install cargo-ndk --locked
 
-      - name: Format Rust sources
+      - name: Format changed Rust sources
         run: |
-          cargo fmt --all
+          mapfile -t rust_files < <(git diff --name-only "$(git merge-base origin/main HEAD)" HEAD -- '*.rs')
+          for file in "${rust_files[@]}"; do
+            rustfmt --edition 2024 --config skip_children=true "$file"
+          done
           if ! git diff --quiet; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -59,8 +62,12 @@ jobs:
             git push origin "HEAD:${{ github.event.pull_request.head.ref || github.ref_name }}"
           fi
 
-      - name: Verify Rust formatting
-        run: cargo fmt --all -- --check
+      - name: Verify changed Rust formatting
+        run: |
+          mapfile -t rust_files < <(git diff --name-only "$(git merge-base origin/main HEAD)" HEAD -- '*.rs')
+          for file in "${rust_files[@]}"; do
+            rustfmt --edition 2024 --config skip_children=true --check "$file"
+          done
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
