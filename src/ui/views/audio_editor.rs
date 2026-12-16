@@ -66,6 +66,32 @@ fn pitch_knob(ui: &mut egui::Ui, id: Id, value: &mut f64, range: f64) -> bool {
     *value != before
 }
 
+
+/// Compact rotary control for a normalized sampler parameter.
+fn sampler_knob(ui: &mut egui::Ui, label: &str, value: &mut f32) -> (bool, bool) {
+    let before = *value;
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(48.0, 58.0), egui::Sense::drag());
+    let start_id = response.id.with("drag_start");
+    if response.drag_started() {
+        ui.data_mut(|data| data.insert_temp(start_id, *value));
+    }
+    if response.dragged() {
+        let start = ui.data(|data| data.get_temp::<f32>(start_id)).unwrap_or(*value);
+        *value = (start - response.drag_delta().y / 100.0).clamp(0.0, 1.0);
+    }
+    let center = egui::pos2(rect.center().x, rect.top() + 17.0);
+    let painter = ui.painter();
+    painter.circle_filled(center, 13.0, ui.visuals().widgets.inactive.bg_fill);
+    painter.circle_stroke(center, 13.0, egui::Stroke::new(1.0, ui.visuals().widgets.inactive.fg_stroke.color));
+    let angle = -std::f32::consts::FRAC_PI_2 + (*value - 0.5) * std::f32::consts::PI * 1.5;
+    painter.line_segment([center, center + egui::vec2(angle.cos(), angle.sin()) * 9.0],
+        egui::Stroke::new(2.0, ui.visuals().text_color()));
+    painter.text(egui::pos2(rect.center().x, rect.bottom() - 1.0), egui::Align2::CENTER_BOTTOM,
+        label, egui::FontId::proportional(10.0), ui.visuals().text_color());
+    response.on_hover_text(format!("{label}: {:.3}", *value));
+    (*value != before, response.drag_stopped() || (response.changed() && !response.dragged()))
+}
+
 fn sampler_slider(ui: &mut egui::Ui, label: &str, value: &mut f32) -> (bool, bool) {
     let response = ui.add(egui::Slider::new(value, 0.0..=1.0).text(label));
     (
@@ -140,11 +166,13 @@ fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool, O
                 });
                 columns[2].group(|ui| {
                     ui.strong("Playback");
-                    slider!(ui, "Start", &mut slot.params[10]);
-                    slider!(ui, "Length", &mut slot.params[5]);
-                    slider!(ui, "Volume", &mut slot.params[0]);
-                    slider!(ui, "Pan", &mut slot.params[1]);
-                    slider!(ui, "Speed", &mut slot.params[2]);
+                    ui.horizontal_wrapped(|ui| {
+                        for (label, index) in [("START", 10), ("LENGTH", 5), ("VOL", 0), ("PAN", 1), ("SPEED", 2)] {
+                            let (did_change, is_final) = sampler_knob(ui, label, &mut slot.params[index]);
+                            changed |= did_change;
+                            final_edit |= is_final;
+                        }
+                    });
                     let mut mute = slot.params[3] >= 0.5;
                     if ui.checkbox(&mut mute, "Mute").changed() {
                         slot.params[3] = if mute { 1.0 } else { 0.0 };
