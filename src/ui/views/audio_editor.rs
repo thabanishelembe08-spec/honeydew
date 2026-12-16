@@ -74,26 +74,16 @@ fn sampler_slider(ui: &mut egui::Ui, label: &str, value: &mut f32) -> (bool, boo
 }
 
 /// The audio clip's sampler settings, alongside Honeydew's waveform and envelope editor.
+/// Draws the functional controls Honeydew currently maps to an audio clip's sampler slot.
 fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool) {
     let (mut changed, mut final_edit) = (false, false);
     egui::ScrollArea::vertical()
         .id_salt("audio_clip_sampler_controls")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.heading("AUDIO CLIP SAMPLER");
-                ui.separator();
+            ui.horizontal(|ui| {
+                ui.label("File");
                 ui.label(if slot.name.is_empty() { "No sample name" } else { &slot.name });
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.strong("PLAYBACK");
-                ui.label("Volume · Pan · Speed · Start offset");
-                ui.separator();
-                ui.strong("TIME STRETCHING");
-                ui.label("Sync · Pitch · Ratio");
-                ui.separator();
-                ui.strong("ENVELOPE");
-                ui.label("ADSR");
             });
             ui.separator();
 
@@ -104,15 +94,61 @@ fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool) {
                     final_edit |= is_final;
                 }};
             }
-            egui::Grid::new("audio_clip_sampler_grid")
-                .num_columns(3)
-                .spacing([12.0, 3.0])
-                .show(ui, |ui| {
+
+            ui.columns(3, |columns| {
+                columns[0].group(|ui| {
+                    ui.strong("Content");
+                    ui.label("Sample loaded in this clip");
+                    ui.add_space(4.0);
+                    let mut reverse = slot.file.reverse;
+                    if ui.checkbox(&mut reverse, "Reverse").changed() {
+                        slot.file.reverse = reverse;
+                        changed = true;
+                        final_edit = true;
+                    }
+                    let mut overlap = slot.file.overlapping_voices;
+                    if ui.checkbox(&mut overlap, "Allow overlapping voices").changed() {
+                        slot.file.overlapping_voices = overlap;
+                        changed = true;
+                        final_edit = true;
+                    }
+                });
+
+                columns[1].group(|ui| {
+                    ui.strong("Time stretching");
+                    let mut sync = slot.file.stretch_mode != 0;
+                    if ui.checkbox(&mut sync, "Sync / stretch").changed() {
+                        slot.file.stretch_mode = u8::from(sync);
+                        changed = true;
+                        final_edit = true;
+                    }
+                    let mut pitch = slot.file.pitch_semitones as f32;
+                    let response = ui.add(
+                        egui::Slider::new(&mut pitch, -48.0..=48.0).text("Pitch"),
+                    );
+                    if response.changed() {
+                        slot.file.pitch_semitones = f64::from(pitch);
+                        changed = true;
+                        final_edit |= response.drag_stopped() || !response.dragged();
+                    }
+                    let mut ratio = slot.file.stretch_ratio as f32;
+                    let response = ui.add(
+                        egui::Slider::new(&mut ratio, 0.25..=4.0).text("Time"),
+                    );
+                    if response.changed() {
+                        slot.file.stretch_ratio = f64::from(ratio);
+                        changed = true;
+                        final_edit |= response.drag_stopped() || !response.dragged();
+                    }
+                });
+
+                columns[2].group(|ui| {
+                    ui.strong("Playback");
+                    slider!(ui, "Start", &mut slot.params[10]);
+                    slider!(ui, "Length", &mut slot.params[5]);
                     slider!(ui, "Volume", &mut slot.params[0]);
                     slider!(ui, "Pan", &mut slot.params[1]);
                     slider!(ui, "Speed", &mut slot.params[2]);
-                    ui.end_row();
-
                     let mut mute = slot.params[3] >= 0.5;
                     if ui.checkbox(&mut mute, "Mute").changed() {
                         slot.params[3] = if mute { 1.0 } else { 0.0 };
@@ -125,54 +161,17 @@ fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool) {
                         changed = true;
                         final_edit = true;
                     }
-                    slider!(ui, "Length", &mut slot.params[5]);
-                    ui.end_row();
+                });
+            });
 
+            ui.group(|ui| {
+                ui.strong("Envelope");
+                ui.horizontal(|ui| {
                     slider!(ui, "Attack", &mut slot.params[6]);
                     slider!(ui, "Decay", &mut slot.params[7]);
                     slider!(ui, "Sustain", &mut slot.params[8]);
-                    ui.end_row();
-
                     slider!(ui, "Release", &mut slot.params[9]);
-                    slider!(ui, "Start offset", &mut slot.params[10]);
-                    let mut reverse = slot.file.reverse;
-                    if ui.checkbox(&mut reverse, "Reverse").changed() {
-                        slot.file.reverse = reverse;
-                        changed = true;
-                        final_edit = true;
-                    }
-                    ui.end_row();
-
-                    let mut sync = slot.file.stretch_mode != 0;
-                    if ui.checkbox(&mut sync, "Time stretch / Sync").changed() {
-                        slot.file.stretch_mode = u8::from(sync);
-                        changed = true;
-                        final_edit = true;
-                    }
-                    let mut pitch = slot.file.pitch_semitones as f32;
-                    let response = ui.add(egui::Slider::new(&mut pitch, -48.0..=48.0).text("Stretch pitch"));
-                    if response.changed() {
-                        slot.file.pitch_semitones = f64::from(pitch);
-                        changed = true;
-                        final_edit |= response.drag_stopped() || !response.dragged();
-                    }
-                    let mut ratio = slot.file.stretch_ratio as f32;
-                    let response = ui.add(egui::Slider::new(&mut ratio, 0.25..=4.0).text("Stretch ratio"));
-                    if response.changed() {
-                        slot.file.stretch_ratio = f64::from(ratio);
-                        changed = true;
-                        final_edit |= response.drag_stopped() || !response.dragged();
-                    }
-                    ui.end_row();
                 });
-            ui.horizontal_wrapped(|ui| {
-                let mut overlap = slot.file.overlapping_voices;
-                if ui.checkbox(&mut overlap, "Allow overlapping voices").changed() {
-                    slot.file.overlapping_voices = overlap;
-                    changed = true;
-                    final_edit = true;
-                }
-                ui.label("Use the waveform below for fades, region edits, and sample-length adjustment.");
             });
         });
     (changed, final_edit)
