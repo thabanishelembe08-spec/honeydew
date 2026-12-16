@@ -183,7 +183,7 @@ pub(super) fn build(
         params.push(slot.params);
         let pitch = 2.0_f64.powf(file.clip_pitch_semitones.clamp(-48.0, 48.0) / 12.0);
         pitches.push(pitch);
-        loops.push((file.loop_points, file.loop_start, file.loop_end, file.ping_pong));
+        loops.push((file.loop_points, file.loop_start, file.loop_end, file.ping_pong, file.declick_mode));
         let start_beat = f64::from(clip.start_tick) / f64::from(PPQ);
         let end_beat = start_beat + clip.visible_ticks() / f64::from(PPQ);
         let mut envelopes: [Vec<(u32, f32)>; 3] = Default::default();
@@ -214,8 +214,9 @@ pub(super) fn build(
     let mut sampler = PadSampler::new(pads, sample_rate);
     for (pad, params) in params.into_iter().enumerate() {
         sampler.set_pitch(pad, pitches[pad]);
-        let (enabled, start, end, ping_pong) = loops[pad];
+        let (enabled, start, end, ping_pong, declick) = loops[pad];
         sampler.set_loop(pad, enabled, start, end, ping_pong);
+        sampler.set_declick(pad, declick);
         for (index, value) in params.into_iter().enumerate() {
             sampler.set_param(pad, index, value);
         }

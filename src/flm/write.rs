@@ -792,10 +792,11 @@ fn write_slot(
     if file.clip_pitch_range != 2 {
         writer.chunk(*b"HPRG", |writer| writer.u8(file.clip_pitch_range.clamp(1, 48)))?;
     }
-    if file.loop_points || file.ping_pong || file.loop_start != 0.0 || file.loop_end != 1.0 {
+    if file.loop_points || file.ping_pong || file.declick_mode != 0 || file.loop_start != 0.0 || file.loop_end != 1.0 {
         writer.chunk(*b"HPLO", |writer| {
             writer.u8(u8::from(file.loop_points))?;
             writer.u8(u8::from(file.ping_pong))?;
+            writer.u8(file.declick_mode.min(2))?;
             writer.f32(file.loop_start.clamp(0.0, 1.0))?;
             writer.f32(file.loop_end.clamp(0.0, 1.0))
         })?;

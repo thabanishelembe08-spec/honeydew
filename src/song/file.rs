@@ -548,6 +548,8 @@ pub struct SlotFileState {
     /// Audio Clip Sampler loop-point playback, in normalized sample coordinates.
     pub loop_points: bool,
     pub ping_pong: bool,
+    /// Declick mode: 0 off, 1 tail fade, 2 transient and tail fade.
+    pub declick_mode: u8,
     pub loop_start: f32,
     pub loop_end: f32,
     /// `STRC` / `STR1` as read, with the (mode, ratio, semitones) they gave; written back while that is unchanged.
@@ -586,6 +588,7 @@ impl Default for SlotFileState {
             clip_pitch_range: 2,
             loop_points: false,
             ping_pong: false,
+            declick_mode: 0,
             loop_start: 0.0,
             loop_end: 1.0,
             raw_strc: Raw::default(),

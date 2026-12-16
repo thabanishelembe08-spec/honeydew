@@ -129,6 +129,28 @@ fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool, O
                     ui.strong("Content");
                     ui.label("Sample loaded in this clip");
                     ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        ui.label("Declicking mode");
+                        let mode = match slot.file.declick_mode {
+                            1 => "Out only (no bleeding)",
+                            2 => "Transient + out",
+                            _ => "Off",
+                        };
+                        egui::ComboBox::from_id_salt("audio_clip_declick_mode")
+                            .selected_text(mode)
+                            .show_ui(ui, |ui| {
+                                for (value, label) in [
+                                    (0, "Off"),
+                                    (1, "Out only (no bleeding)"),
+                                    (2, "Transient + out"),
+                                ] {
+                                    if ui.selectable_value(&mut slot.file.declick_mode, value, label).changed() {
+                                        changed = true;
+                                        final_edit = true;
+                                    }
+                                }
+                            });
+                    });
                     let mut reverse = slot.file.reverse;
                     if ui.checkbox(&mut reverse, "Reverse playback").changed() {
                         slot.file.reverse = reverse;

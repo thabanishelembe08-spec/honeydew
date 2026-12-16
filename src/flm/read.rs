@@ -713,6 +713,7 @@ impl Reader {
                     let mut reader = child.reader();
                     slot.file.loop_points = reader.u8_or(0) != 0;
                     slot.file.ping_pong = reader.u8_or(0) != 0;
+                    slot.file.declick_mode = reader.u8_or(0).min(2);
                     slot.file.loop_start = reader.f32_or(0.0).clamp(0.0, 1.0);
                     slot.file.loop_end = reader.f32_or(1.0).clamp(0.0, 1.0);
                     if slot.file.loop_end <= slot.file.loop_start {

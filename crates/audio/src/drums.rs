@@ -251,6 +251,8 @@ pub struct PadSampler {
     pitch: Vec<f64>,
     /// Per-pad loop settings, set by the host before audio processing.
     loops: Vec<Option<LoopSettings>>,
+    /// Per-pad edge declick mode: 0 off, 1 out-only, 2 transient and out.
+    declick: Vec<u8>,
     /// The channel Pitch Bend ratio 2^w.
     bend: f64,
     sample_rate: f32,
@@ -265,6 +267,7 @@ impl PadSampler {
             voices: vec![Voice::default(); pads.len() * VOICES_PER_PAD],
             pitch: vec![1.0; pads.len()],
             loops: vec![None; pads.len()],
+            declick: vec![0; pads.len()],
             soloed: pads.iter().any(|p| p.params[SOLO] > 0.5),
             pads,
             bend: 1.0,
@@ -343,6 +346,13 @@ impl PadSampler {
             } else {
                 *loop_settings = None;
             }
+        }
+    }
+
+    /// Selects edge declicking for a pad: 0 off, 1 fades the tail, 2 fades attack and tail.
+    pub fn set_declick(&mut self, pad: usize, mode: u8) {
+        if let Some(value) = self.declick.get_mut(pad) {
+            *value = mode.min(2);
         }
     }
 
@@ -512,6 +522,7 @@ impl PadSampler {
         let last = frames as f64 - 1.0;
         let data = sample.channels();
         let loop_settings = self.loops[pad];
+        let declick = self.declick[pad];
         let voices = &mut self.voices[pad * VOICES_PER_PAD..][..VOICES_PER_PAD];
         for voice in voices.iter_mut().filter(|v| v.active) {
             for (l, r) in left.iter_mut().zip(right.iter_mut()) {
@@ -539,8 +550,15 @@ impl PadSampler {
                     break;
                 }
                 let (reverse, pos) = (voice.reverse, voice.pos);
-                *l += read(data[0], frames, pos, reverse) * voice.env * voice.gain[0] * out[0];
-                *r += read(data[1], frames, pos, reverse) * voice.env * voice.gain[1] * out[1];
+                let edge_out = ((frames as f64 - pos) / 64.0).clamp(0.0, 1.0) as f32;
+                let edge_in = (voice.age.min(64) as f32 / 64.0).clamp(0.0, 1.0);
+                let click_gain = match declick {
+                    1 => edge_out,
+                    2 => edge_out * edge_in,
+                    _ => 1.0,
+                };
+                *l += read(data[0], frames, pos, reverse) * voice.env * click_gain * voice.gain[0] * out[0];
+                *r += read(data[1], frames, pos, reverse) * voice.env * click_gain * voice.gain[1] * out[1];
                 let advance = step * voice.pitch;
                 if let Some(loop_settings) = loop_settings {
                     let (start, end) = if reverse {
