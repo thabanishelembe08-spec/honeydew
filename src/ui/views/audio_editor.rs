@@ -11,12 +11,13 @@ use honeydew_audio::analysis::key;
 
 use super::{AppCtx, Nav, held_clip};
 use crate::sample_cache;
+use crate::song::points::PointKey;
 use crate::song::{LaneKind, SamplerSlot, Song};
 use crate::ui::audio_editor::{self, Action, At, AudioEditor, Transport};
 use crate::ui::clips::{key_items, range_key};
 use crate::ui::popup;
 use crate::ui::preview::ClipKey;
-use crate::ui::region::RegionOp;
+use crate::ui::region::{RegionOp, TimeRange};
 
 /// What the audio editor keeps between frames.
 #[derive(Default)]
@@ -75,8 +76,9 @@ fn sampler_slider(ui: &mut egui::Ui, label: &str, value: &mut f32) -> (bool, boo
 
 /// The audio clip's sampler settings, alongside Honeydew's waveform and envelope editor.
 /// Draws the functional controls Honeydew currently maps to an audio clip's sampler slot.
-fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool) {
-    let (mut changed, mut final_edit) = (false, false);
+/// Draws the audio clip sampler controls and returns any destructive sample operation requested.
+fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool, Option<RegionOp>) {
+    let (mut changed, mut final_edit, mut sample_op) = (false, false, None);
     egui::ScrollArea::vertical()
         .id_salt("audio_clip_sampler_controls")
         .auto_shrink([false, false])
@@ -101,19 +103,18 @@ fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool) {
                     ui.label("Sample loaded in this clip");
                     ui.add_space(4.0);
                     let mut reverse = slot.file.reverse;
-                    if ui.checkbox(&mut reverse, "Reverse").changed() {
+                    if ui.checkbox(&mut reverse, "Reverse playback").changed() {
                         slot.file.reverse = reverse;
                         changed = true;
                         final_edit = true;
                     }
                     let mut overlap = slot.file.overlapping_voices;
-                    if ui.checkbox(&mut overlap, "Allow overlapping voices").changed() {
+                    if ui.checkbox(&mut overlap, "Overlap voices").changed() {
                         slot.file.overlapping_voices = overlap;
                         changed = true;
                         final_edit = true;
                     }
                 });
-
                 columns[1].group(|ui| {
                     ui.strong("Time stretching");
                     let mut sync = slot.file.stretch_mode != 0;
@@ -123,25 +124,20 @@ fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool) {
                         final_edit = true;
                     }
                     let mut pitch = slot.file.pitch_semitones as f32;
-                    let response = ui.add(
-                        egui::Slider::new(&mut pitch, -48.0..=48.0).text("Pitch"),
-                    );
+                    let response = ui.add(egui::Slider::new(&mut pitch, -48.0..=48.0).text("Pitch"));
                     if response.changed() {
                         slot.file.pitch_semitones = f64::from(pitch);
                         changed = true;
                         final_edit |= response.drag_stopped() || !response.dragged();
                     }
                     let mut ratio = slot.file.stretch_ratio as f32;
-                    let response = ui.add(
-                        egui::Slider::new(&mut ratio, 0.25..=4.0).text("Time"),
-                    );
+                    let response = ui.add(egui::Slider::new(&mut ratio, 0.25..=4.0).text("Time"));
                     if response.changed() {
                         slot.file.stretch_ratio = f64::from(ratio);
                         changed = true;
                         final_edit |= response.drag_stopped() || !response.dragged();
                     }
                 });
-
                 columns[2].group(|ui| {
                     ui.strong("Playback");
                     slider!(ui, "Start", &mut slot.params[10]);
@@ -163,7 +159,6 @@ fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool) {
                     }
                 });
             });
-
             ui.group(|ui| {
                 ui.strong("Envelope");
                 ui.horizontal(|ui| {
@@ -173,8 +168,28 @@ fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool) {
                     slider!(ui, "Release", &mut slot.params[9]);
                 });
             });
+            ui.group(|ui| {
+                ui.strong("Precomputed effects");
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Remove DC offset").clicked() {
+                        sample_op = Some(RegionOp::RemoveDcOffset);
+                    }
+                    if ui.button("Normalize").clicked() {
+                        sample_op = Some(RegionOp::Normalize);
+                    }
+                    if ui.button("Reverse polarity").clicked() {
+                        sample_op = Some(RegionOp::ReversePolarity);
+                    }
+                    if ui.button("Fade in").clicked() {
+                        sample_op = Some(RegionOp::FadeIn);
+                    }
+                    if ui.button("Fade out").clicked() {
+                        sample_op = Some(RegionOp::FadeOut);
+                    }
+                });
+            });
         });
-    (changed, final_edit)
+    (changed, final_edit, sample_op)
 }
 
 /// Draws `channel`'s audio editor in `app.regions.editor`, on the clip it holds for the channel (the app points it at the
@@ -281,7 +296,18 @@ pub fn show(state: &mut State, ui: &mut egui::Ui, app: &mut AppCtx, channel: usi
             .max_rect(sampler_rect),
     );
     if let Some(mut slot) = key.clip(app.song).and_then(|clip| clip.file.sample.as_deref().cloned()) {
-        let (changed, final_edit) = sampler_controls(&mut sampler_ui, &mut slot);
+        let (changed, final_edit, sample_op) = sampler_controls(&mut sampler_ui, &mut slot);
+        if let Some(op) = sample_op {
+            state.request = Some((
+                at,
+                Action::Region {
+                    key: PointKey::Envelope(0),
+                    op,
+                    range: TimeRange { start: 0, end: u32::MAX },
+                    playhead: 0,
+                },
+            ));
+        }
         if changed {
             if let Some(clip) = app.song.channels.get_mut(at.0)
                 .and_then(|channel| channel.lanes.get_mut(at.1))
