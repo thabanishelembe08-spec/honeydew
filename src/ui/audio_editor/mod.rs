@@ -529,6 +529,8 @@ struct Stretch {
 /// The audio clip editor's state (module docs).
 #[derive(Default)]
 pub struct AudioEditor {
+    /// Whether source-file cue points are overlaid as slice markers on the waveform.
+    pub show_slice_markers: bool,
     /// The current envelope lane, an index of [`LANES`].
     pub lane: usize,
     pub snap: Snap,
@@ -1259,6 +1261,26 @@ impl AudioEditor {
             }
         }
         painter.add(mesh);
+        if self.show_slice_markers {
+            let frame_count = source.data.frames() as f64;
+            if frame_count > 0.0 && wave.per_beat.is_finite() && wave.per_beat > 0.0 {
+                let stroke = Stroke::new(m.u(1.0), Color32::from_rgb(255, 82, 112));
+                for &cue in &source.data.meta.cues {
+                    let frame = if wave.reversed {
+                        frame_count - f64::from(cue)
+                    } else {
+                        f64::from(cue)
+                    };
+                    let beat = frame / wave.per_beat;
+                    if (0.0..end).contains(&beat) {
+                        let x = axis.x(beat * f64::from(PPQ));
+                        if f.grid.left() <= x && x <= f.grid.right() {
+                            painter.line_segment([pos2(x, f.grid.top()), pos2(x, f.grid.bottom())], stroke);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// 7: the current lane's curve and points, the selection's guides and the right-edge handle.
