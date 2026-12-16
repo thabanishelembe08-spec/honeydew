@@ -99,6 +99,11 @@ pub enum RegionOp {
     InsertSilence,
     Clear,
     Normalize,
+    RemoveDcOffset,
+    ReversePolarity,
+    Reverse,
+    FadeStereo,
+    SwapStereo,
     FadeIn,
     FadeOut,
     /// The playlist's own last item (#80): the range's song section, in its dialog ([`crate::ui::sections`]).
@@ -370,6 +375,11 @@ fn apply<T: Item>(items: &mut Vec<T>, op: RegionOp, range: TimeRange, playhead: 
         | RegionOp::InsertSilence
         | RegionOp::Clear
         | RegionOp::Normalize
+        | RegionOp::RemoveDcOffset
+        | RegionOp::ReversePolarity
+        | RegionOp::Reverse
+        | RegionOp::FadeStereo
+        | RegionOp::SwapStereo
         | RegionOp::FadeIn
         | RegionOp::FadeOut
         | RegionOp::Section

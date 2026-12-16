@@ -36,9 +36,11 @@ android {
     }
     buildTypes {
         debug {
-            applicationIdSuffix = '.debug'
-            versionNameSuffix = '-debug'
-            resValue 'string', 'app_name', 'Honeydew Debug'
+            // Keep this development build installable alongside the official Honeydew app
+            // and any earlier Honeydew Debug build.
+            applicationIdSuffix = '.sampler'
+            versionNameSuffix = '-sampler'
+            resValue 'string', 'app_name', 'Honeydew Sampler'
         }
         release { signingConfig = signingConfigs.release }
     }

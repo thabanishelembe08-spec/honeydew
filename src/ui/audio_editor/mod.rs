@@ -338,7 +338,19 @@ fn envelope_op(pts: &mut Vec<Point>, op: RegionOp, r: TimeRange, playhead: u32, 
         RegionOp::Clear | RegionOp::Delete => points::delete(pts, s, e),
         RegionOp::DeleteSpace => points::delete_space(pts, s, e),
         RegionOp::Trim => points::trim(pts, s, e, loop_end),
-        _ => {}
+        RegionOp::Normalize
+        | RegionOp::RemoveDcOffset
+        | RegionOp::ReversePolarity
+        | RegionOp::Reverse
+        | RegionOp::FadeStereo
+        | RegionOp::SwapStereo
+        | RegionOp::FadeIn
+        | RegionOp::FadeOut
+        | RegionOp::Deselect
+        | RegionOp::SnapToScale
+        | RegionOp::GuessScale
+        | RegionOp::Section
+        | RegionOp::DetectKey => {}
     }
 }
 
@@ -517,6 +529,8 @@ struct Stretch {
 /// The audio clip editor's state (module docs).
 #[derive(Default)]
 pub struct AudioEditor {
+    /// Whether source-file cue points are overlaid as slice markers on the waveform.
+    pub show_slice_markers: bool,
     /// The current envelope lane, an index of [`LANES`].
     pub lane: usize,
     pub snap: Snap,
@@ -666,7 +680,7 @@ impl AudioEditor {
                 s.sample_rate,
                 tempo,
                 slot.params[2],
-                stretch,
+                stretch / 2.0_f64.powf(slot.file.clip_pitch_semitones.clamp(-48.0, 48.0) / 12.0),
                 slot.file.reverse,
             );
             (w.per_beat > 0.0 && w.per_beat.is_finite()).then_some(w)
@@ -1247,6 +1261,26 @@ impl AudioEditor {
             }
         }
         painter.add(mesh);
+        if self.show_slice_markers {
+            let frame_count = source.data.frames() as f64;
+            if frame_count > 0.0 && wave.per_beat.is_finite() && wave.per_beat > 0.0 {
+                let stroke = Stroke::new(m.u(1.0), Color32::from_rgb(255, 82, 112));
+                for &cue in &source.data.meta.cues {
+                    let frame = if wave.reversed {
+                        frame_count - f64::from(cue)
+                    } else {
+                        f64::from(cue)
+                    };
+                    let beat = frame / wave.per_beat;
+                    if (0.0..end).contains(&beat) {
+                        let x = axis.x(beat * f64::from(PPQ));
+                        if f.grid.left() <= x && x <= f.grid.right() {
+                            painter.line_segment([pos2(x, f.grid.top()), pos2(x, f.grid.bottom())], stroke);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// 7: the current lane's curve and points, the selection's guides and the right-edge handle.

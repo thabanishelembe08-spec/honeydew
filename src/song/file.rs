@@ -541,6 +541,17 @@ pub struct SlotFileState {
     pub stretch_mode: u8,
     pub stretch_ratio: f64,
     pub pitch_semitones: f64,
+    /// Independent Audio Clip Sampler PITCH in semitones; never aliases STR1.
+    pub clip_pitch_semitones: f64,
+    /// Bipolar PITCH travel in semitones in either direction.
+    pub clip_pitch_range: u8,
+    /// Audio Clip Sampler loop-point playback, in normalized sample coordinates.
+    pub loop_points: bool,
+    pub ping_pong: bool,
+    /// Declick mode: 0 off, 1 tail fade, 2 transient and tail fade.
+    pub declick_mode: u8,
+    pub loop_start: f32,
+    pub loop_end: f32,
     /// `STRC` / `STR1` as read, with the (mode, ratio, semitones) they gave; written back while that is unchanged.
     pub raw_strc: Raw<Vec<u8>>,
     pub raw_str1: Raw<Vec<u8>>,
@@ -573,6 +584,13 @@ impl Default for SlotFileState {
             stretch_mode: 0,
             stretch_ratio: 1.0,
             pitch_semitones: 0.0,
+            clip_pitch_semitones: 0.0,
+            clip_pitch_range: 2,
+            loop_points: false,
+            ping_pong: false,
+            declick_mode: 0,
+            loop_start: 0.0,
+            loop_end: 1.0,
             raw_strc: Raw::default(),
             raw_str1: Raw::default(),
             raw_stretch_state: Raw::default(),

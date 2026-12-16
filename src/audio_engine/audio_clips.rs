@@ -39,6 +39,8 @@ struct Span {
     sync: bool,
     /// Its slot's Speed ratio, which scales the content offset into source time.
     speed: f64,
+    /// Independent Audio Clip Sampler pitch ratio.
+    pitch: f64,
 }
 
 impl Clips {
@@ -76,7 +78,7 @@ impl Clips {
                     self.sampler.set_param(pad, index, value);
                 }
             }
-            let source = c * span.speed * 60.0 / f64::from(tempo_bpm);
+            let source = c * span.speed * 60.0 / (f64::from(tempo_bpm) * span.pitch);
             self.sampler.hit_at(pad, 1.0, 0.5, 1.0, source);
         }
     }
@@ -166,7 +168,8 @@ pub(super) fn build(
     samples: &SampleCache,
 ) -> Result<Option<Clips>, EngineError> {
     let channel = &song.channels[channel];
-    let (mut pads, mut params, mut spans) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut pads, mut params, mut pitches, mut spans, mut loops) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (clip, slot) in clips(channel) {
         let file = &slot.file;
         pads.push(Pad {
@@ -178,6 +181,9 @@ pub(super) fn build(
             overlap: file.overlapping_voices,
         });
         params.push(slot.params);
+        let pitch = 2.0_f64.powf(file.clip_pitch_semitones.clamp(-48.0, 48.0) / 12.0);
+        pitches.push(pitch);
+        loops.push((file.loop_points, file.loop_start, file.loop_end, file.ping_pong, file.declick_mode));
         let start_beat = f64::from(clip.start_tick) / f64::from(PPQ);
         let end_beat = start_beat + clip.visible_ticks() / f64::from(PPQ);
         let mut envelopes: [Vec<(u32, f32)>; 3] = Default::default();
@@ -198,6 +204,7 @@ pub(super) fn build(
             envelopes,
             sync: slot.file.stretch_mode != 0,
             speed: speed_ratio(slot.params[SPEED]),
+            pitch,
         });
     }
     if pads.is_empty() {
@@ -206,6 +213,10 @@ pub(super) fn build(
     // The slots' own params through the sampler's checked write, as the pads' (a hostile value never reaches a voice).
     let mut sampler = PadSampler::new(pads, sample_rate);
     for (pad, params) in params.into_iter().enumerate() {
+        sampler.set_pitch(pad, pitches[pad]);
+        let (enabled, start, end, ping_pong, declick) = loops[pad];
+        sampler.set_loop(pad, enabled, start, end, ping_pong);
+        sampler.set_declick(pad, declick);
         for (index, value) in params.into_iter().enumerate() {
             sampler.set_param(pad, index, value);
         }
@@ -227,6 +238,12 @@ pub fn source_beats(frames: usize, rate: u32, speed: f32, bpm: f64) -> f64 {
     bpm * frames as f64 / (f64::from(rate) * 60.0 * speed_ratio(speed))
 }
 
+/// Source duration after the Audio Clip Sampler's independent PITCH playback-rate multiplier.
+pub fn source_beats_with_pitch(frames: usize, rate: u32, speed: f32, bpm: f64, pitch_semitones: f64) -> f64 {
+    source_beats(frames, rate, speed, bpm)
+        / 2.0_f64.powf(pitch_semitones.clamp(-48.0, 48.0) / 12.0)
+}
+
 /// Recomputes `clip`'s `CLHd`@28 ([`source_beats`]) and @8 ([`Clip::fit_loop`] with `b` beats a bar) from its slot's
 /// sample as the engine renders it. Call it when the clip updates (a new sample, Speed, `STR1` pitch or SYNC, a tempo
 /// change), once `samples` has loaded the song; a stored value is not kept. True when either changed. Without a
@@ -238,11 +255,12 @@ pub fn fit_audio_clip(clip: &mut Clip, samples: &SampleCache, bpm: f64, b: u32) 
     let Some(sample) = samples.pad_sample(slot) else {
         return false;
     };
-    let beats = source_beats(
+    let beats = source_beats_with_pitch(
         sample.frames(),
         sample.sample_rate(),
         slot.params[SPEED],
         bpm,
+        slot.file.clip_pitch_semitones,
     );
     if !(beats.is_finite() && beats > 0.0) {
         return false;
@@ -287,7 +305,8 @@ pub(super) fn actions(
             start,
             Action::ClipHit {
                 pad,
-                offset: offset * speed_ratio(slot.params[SPEED]) * 60.0 / f64::from(tempo_bpm),
+                offset: offset * speed_ratio(slot.params[SPEED]) * 60.0
+                / (f64::from(tempo_bpm) * 2.0_f64.powf(slot.file.clip_pitch_semitones.clamp(-48.0, 48.0) / 12.0)),
             },
         )?;
         // At most one repetition a loop pass; `plays` bounded the passes.
