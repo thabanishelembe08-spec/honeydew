@@ -1004,7 +1004,9 @@ fn a_clip_on_a_project_made_wav_shows_its_waveform_and_a_vol_drag_is_one_undo_st
     // Half a second at 120 BPM: one beat, 128 columns.
     assert_eq!(columns, 128);
     // A tap adds a VOL point (one edit); a drag on it moves it: one final edit, at the release only.
-    let f = Frame::new(Regions::new(SCREEN, &metrics()).editor, &metrics());
+    let editor = Regions::new(SCREEN, &metrics()).editor;
+    let (_, _, waveform) = crate::ui::views::audio_editor::sampler_layout(editor);
+    let f = Frame::new(waveform, &metrics());
     let at = pos2(f.grid.left() + 128.0, f.value.center().y);
     let edits: Vec<_> = [
         vec![egui::Event::PointerMoved(at)],
