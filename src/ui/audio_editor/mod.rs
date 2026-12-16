@@ -349,8 +349,7 @@ fn envelope_op(pts: &mut Vec<Point>, op: RegionOp, r: TimeRange, playhead: u32, 
         | RegionOp::SnapToScale
         | RegionOp::GuessScale
         | RegionOp::Section
-        | RegionOp::DetectKey => {},
-        _ => {}
+        | RegionOp::DetectKey => {}
     }
 }
 
