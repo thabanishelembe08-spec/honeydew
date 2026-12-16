@@ -166,6 +166,31 @@ pub const SUMMARY_FRAMES: usize = 256;
 
 /// One channel's waveform summary: (min, max) over every [`SUMMARY_FRAMES`] frames, the last pair over what is left.
 /// [`peaks`] reads the pairs of the blocks a column covers whole, not their frames.
+/// Remove the mean (DC component) independently from each channel in the selected frame range.
+pub fn remove_dc_offset(ch: &mut [Vec<f32>], range: Range<usize>) {
+    let range = clamped(ch, range);
+    if range.is_empty() {
+        return;
+    }
+    let count = range.len() as f32;
+    for channel in ch {
+        let mean = channel[range.clone()].iter().copied().sum::<f32>() / count;
+        for sample in &mut channel[range.clone()] {
+            *sample -= mean;
+        }
+    }
+}
+
+/// Invert selected frames' polarity on every channel.
+pub fn reverse_polarity(ch: &mut [Vec<f32>], range: Range<usize>) {
+    let range = clamped(ch, range);
+    for channel in ch {
+        for sample in &mut channel[range.clone()] {
+            *sample = -*sample;
+        }
+    }
+}
+
 pub fn summarize(samples: &[f32]) -> Vec<(f32, f32)> {
     (samples.chunks(SUMMARY_FRAMES))
         .map(|c| (c.iter()).fold((c[0], c[0]), |(a, b), &s| (a.min(s), b.max(s))))
