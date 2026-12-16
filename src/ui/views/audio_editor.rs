@@ -104,8 +104,10 @@ fn sampler_slider(ui: &mut egui::Ui, label: &str, value: &mut f32) -> (bool, boo
 /// The audio clip's sampler settings, alongside Honeydew's waveform and envelope editor.
 /// Draws the functional controls Honeydew currently maps to an audio clip's sampler slot.
 /// Draws the audio clip sampler controls and returns any destructive sample operation requested.
-fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool, Option<RegionOp>) {
+fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot, frames: usize, loop_frames: Option<(u32, u32)>, show_slice_markers: bool) -> (bool, bool, Option<RegionOp>, bool, bool) {
     let (mut changed, mut final_edit, mut sample_op) = (false, false, None);
+    let mut import_regions = false;
+    let mut show_slice_markers = show_slice_markers;
     egui::ScrollArea::vertical()
         .id_salt("audio_clip_sampler_controls")
         .auto_shrink([false, false])
@@ -128,6 +130,18 @@ fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool, O
                 columns[0].group(|ui| {
                     ui.strong("Content");
                     ui.label("Sample loaded in this clip");
+                    ui.horizontal(|ui| {
+                        let has_regions = loop_frames.is_some_and(|(start, end)| end > start);
+                        if ui.add_enabled(has_regions, egui::Button::new("Load regions"))
+                            .on_hover_text("Import loop points stored in the audio file")
+                            .clicked()
+                        {
+                            import_regions = true;
+                        }
+                        if ui.selectable_label(show_slice_markers, "Load slice markers").clicked() {
+                            show_slice_markers = !show_slice_markers;
+                        }
+                    });
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         ui.label("Declicking mode");
@@ -259,6 +273,17 @@ fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool, O
                     slider!(ui, "Release", &mut slot.params[9]);
                 });
             });
+            if import_regions
+                && let Some((start, end)) = loop_frames
+            {
+                let frames = frames.max(1) as f32;
+                slot.file.loop_start = (start as f32 / frames).clamp(0.0, 0.99);
+                slot.file.loop_end = ((end.saturating_add(1)) as f32 / frames)
+                    .clamp(slot.file.loop_start + 0.01, 1.0);
+                slot.file.loop_points = true;
+                changed = true;
+                final_edit = true;
+            }
             ui.group(|ui| {
                 ui.strong("Precomputed effects");
                 ui.horizontal_wrapped(|ui| {
@@ -289,7 +314,7 @@ fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool, O
                 });
             });
         });
-    (changed, final_edit, sample_op)
+    (changed, final_edit, sample_op, import_regions, show_slice_markers)
 }
 
 /// Draws `channel`'s audio editor in `app.regions.editor`, on the clip it holds for the channel (the app points it at the
@@ -396,7 +421,10 @@ pub fn show(state: &mut State, ui: &mut egui::Ui, app: &mut AppCtx, channel: usi
             .max_rect(sampler_rect),
     );
     if let Some(mut slot) = key.clip(app.song).and_then(|clip| clip.file.sample.as_deref().cloned()) {
-        let (changed, final_edit, sample_op) = sampler_controls(&mut sampler_ui, &mut slot);
+        let loop_frames = sample.as_ref().and_then(|wave| wave.data.meta.loop_frames);
+        let (changed, final_edit, sample_op, regions_loaded, show_slice_markers) =
+            sampler_controls(&mut sampler_ui, &mut slot, sample.as_ref().map_or(0, |wave| wave.data.frames()), loop_frames, state.editor.show_slice_markers);
+        state.editor.show_slice_markers = show_slice_markers;
         if let Some(op) = sample_op {
             state.request = Some((
                 at,
