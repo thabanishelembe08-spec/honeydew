@@ -11,7 +11,7 @@ use honeydew_audio::analysis::key;
 
 use super::{AppCtx, Nav, held_clip};
 use crate::sample_cache;
-use crate::song::{LaneKind, Song};
+use crate::song::{LaneKind, SamplerSlot, Song};
 use crate::ui::audio_editor::{self, Action, At, AudioEditor, Transport};
 use crate::ui::clips::{key_items, range_key};
 use crate::ui::popup;
@@ -44,16 +44,124 @@ impl State {
 
 /// Draws `channel`'s audio editor in `app.regions.editor`, on the clip it holds for the channel (the app points it at the
 /// playlist's current clip, [`super::Slots::follow`], which collapses the editor once that clip is gone).
+
+/// The audio clip's desktop-style sampler controls, alongside Honeydew's waveform/envelope editor.
+/// Returns (changed, final edit); edits are applied to the clip slot by the caller.
+fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool) {
+    let (mut changed, mut final_edit) = (false, false);
+    egui::ScrollArea::vertical()
+        .id_salt("audio_clip_sampler_controls")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.heading("AUDIO CLIP SAMPLER");
+                ui.separator();
+                ui.label(if slot.name.is_empty() { "No sample name" } else { &slot.name });
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label("CONTENT");
+                ui.label("Playback and source controls");
+                ui.separator();
+                ui.label("TIME STRETCHING");
+                ui.separator();
+                ui.label("SAMPLE ENVELOPE");
+            });
+            ui.separator();
+
+            let mut slider = |ui: &mut egui::Ui, label: &str, value: &mut f32| {
+                let response = ui.add(egui::Slider::new(value, 0.0..=1.0).text(label));
+                if response.changed() {
+                    changed = true;
+                    final_edit |= !response.dragged() || response.drag_stopped();
+                }
+            };
+            egui::Grid::new("audio_clip_sampler_grid")
+                .num_columns(3)
+                .spacing([12.0, 3.0])
+                .show(ui, |ui| {
+                    slider(ui, "Volume", &mut slot.params[0]);
+                    slider(ui, "Pan", &mut slot.params[1]);
+                    slider(ui, "Speed", &mut slot.params[2]);
+                    ui.end_row();
+
+                    let mut mute = slot.params[3] >= 0.5;
+                    let response = ui.checkbox(&mut mute, "Mute");
+                    if response.changed() {
+                        slot.params[3] = if mute { 1.0 } else { 0.0 };
+                        changed = true;
+                        final_edit = true;
+                    }
+                    let mut solo = slot.params[4] >= 0.5;
+                    let response = ui.checkbox(&mut solo, "Solo");
+                    if response.changed() {
+                        slot.params[4] = if solo { 1.0 } else { 0.0 };
+                        changed = true;
+                        final_edit = true;
+                    }
+                    slider(ui, "Length", &mut slot.params[5]);
+                    ui.end_row();
+
+                    slider(ui, "Attack", &mut slot.params[6]);
+                    slider(ui, "Decay", &mut slot.params[7]);
+                    slider(ui, "Sustain", &mut slot.params[8]);
+                    ui.end_row();
+
+                    slider(ui, "Release", &mut slot.params[9]);
+                    slider(ui, "Start offset", &mut slot.params[10]);
+                    let mut reverse = slot.file.reverse;
+                    let response = ui.checkbox(&mut reverse, "Reverse");
+                    if response.changed() {
+                        slot.file.reverse = reverse;
+                        changed = true;
+                        final_edit = true;
+                    }
+                    ui.end_row();
+
+                    let mut sync = slot.file.stretch_mode != 0;
+                    let response = ui.checkbox(&mut sync, "Time stretch / Sync");
+                    if response.changed() {
+                        slot.file.stretch_mode = u8::from(sync);
+                        changed = true;
+                        final_edit = true;
+                    }
+                    let mut pitch = slot.file.pitch_semitones as f32;
+                    let response = ui.add(egui::Slider::new(&mut pitch, -48.0..=48.0).text("Pitch (semitones)"));
+                    if response.changed() {
+                        slot.file.pitch_semitones = f64::from(pitch);
+                        changed = true;
+                        final_edit |= !response.dragged() || response.drag_stopped();
+                    }
+                    let mut ratio = slot.file.stretch_ratio as f32;
+                    let response = ui.add(egui::Slider::new(&mut ratio, 0.25..=4.0).text("Stretch ratio"));
+                    if response.changed() {
+                        slot.file.stretch_ratio = f64::from(ratio);
+                        changed = true;
+                        final_edit |= !response.dragged() || response.drag_stopped();
+                    }
+                    ui.end_row();
+                });
+            ui.horizontal_wrapped(|ui| {
+                let mut overlap = slot.file.overlapping_voices;
+                if ui.checkbox(&mut overlap, "Allow overlapping voices").changed() {
+                    slot.file.overlapping_voices = overlap;
+                    changed = true;
+                    final_edit = true;
+                }
+                ui.label("Waveform region operations, fades and envelope editing are below.");
+            });
+        });
+    (changed, final_edit)
+}
+
 pub fn show(state: &mut State, ui: &mut egui::Ui, app: &mut AppCtx, channel: usize) -> Option<Nav> {
     let Some(key) = state.current(app.song, channel) else {
         state.clips.remove(&channel);
         return None;
     };
     let at = (key.channel, key.lane, key.id);
-    let clip = &app.song.channels[at.0].lanes[at.1].clips;
-    let slot = (clip.iter().find(|c| c.id == at.2)).and_then(|c| c.file.sample.as_deref());
+    let slot = key.clip(app.song).and_then(|clip| clip.file.sample.as_deref().cloned());
     let sample =
-        slot.and_then(|s| (app.audio.samples).waveform(s, &sample_cache::reader(app.files)));
+        slot.as_ref().and_then(|s| (app.audio.samples).waveform(s, &sample_cache::reader(app.files)));
     let transport = Transport {
         tick: app.snapshot.map_or(0, |s| s.transport_tick),
         lead: app.audio.playhead_lead(),
@@ -62,10 +170,38 @@ pub fn show(state: &mut State, ui: &mut egui::Ui, app: &mut AppCtx, channel: usi
         previewing: app.previewing,
         covered: app.covered,
     };
+    let editor_area = app.regions.editor;
+    let sampler_height = (editor_area.height() * 0.4)
+        .clamp(120.0, 320.0)
+        .min(editor_area.height() * 0.6);
+    let sampler_rect = egui::Rect::from_min_max(
+        editor_area.min,
+        egui::pos2(editor_area.right(), editor_area.top() + sampler_height),
+    );
+    let wave_rect = egui::Rect::from_min_max(
+        egui::pos2(editor_area.left(), sampler_rect.bottom()),
+        editor_area.max,
+    );
+    let mut sampler_ui = ui.new_child(
+        UiBuilder::new()
+            .id(("audio_clip_sampler", channel))
+            .max_rect(sampler_rect),
+    );
+    if let Some(mut slot) = slot {
+        let (changed, final_edit) = sampler_controls(&mut sampler_ui, &mut slot);
+        if changed {
+            if let Some(clip) = key.clip_mut(app.song) {
+                clip.file.sample = Some(Box::new(slot));
+                app.song_edited(final_edit);
+            }
+        }
+    } else {
+        sampler_ui.label("AUDIO CLIP SAMPLER  •  Load a sample from the playlist clip controls.");
+    }
     let mut ui = ui.new_child(
         UiBuilder::new()
             .id(("audio_editor", channel))
-            .max_rect(app.regions.editor),
+            .max_rect(wave_rect),
     );
     // The grid size is an app setting (#53): the snap menu's pick is saved with the settings.
     state.editor.snap.size = app.settings.grid_size;
