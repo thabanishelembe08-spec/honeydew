@@ -11,7 +11,7 @@ use honeydew_audio::analysis::key;
 
 use super::{AppCtx, Nav, held_clip};
 use crate::sample_cache;
-use crate::song::{LaneKind, Song};
+use crate::song::{LaneKind, SamplerSlot, Song};
 use crate::ui::audio_editor::{self, Action, At, AudioEditor, Transport};
 use crate::ui::clips::{key_items, range_key};
 use crate::ui::popup;
@@ -63,6 +63,119 @@ fn pitch_knob(ui: &mut egui::Ui, id: Id, value: &mut f64, range: f64) -> bool {
     painter.line_segment([center, end], egui::Stroke::new(2.0, ui.visuals().text_color()));
     response.on_hover_text(format!("PITCH: {:+.2} semitones", *value));
     *value != before
+}
+
+fn sampler_slider(ui: &mut egui::Ui, label: &str, value: &mut f32) -> (bool, bool) {
+    let response = ui.add(egui::Slider::new(value, 0.0..=1.0).text(label));
+    (
+        response.changed(),
+        response.drag_stopped() || (response.changed() && !response.dragged()),
+    )
+}
+
+/// The audio clip's sampler settings, alongside Honeydew's waveform and envelope editor.
+fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool) {
+    let (mut changed, mut final_edit) = (false, false);
+    egui::ScrollArea::vertical()
+        .id_salt("audio_clip_sampler_controls")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.heading("AUDIO CLIP SAMPLER");
+                ui.separator();
+                ui.label(if slot.name.is_empty() { "No sample name" } else { &slot.name });
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.strong("PLAYBACK");
+                ui.label("Volume · Pan · Speed · Start offset");
+                ui.separator();
+                ui.strong("TIME STRETCHING");
+                ui.label("Sync · Pitch · Ratio");
+                ui.separator();
+                ui.strong("ENVELOPE");
+                ui.label("ADSR");
+            });
+            ui.separator();
+
+            macro_rules! slider {
+                ($ui:expr, $label:expr, $value:expr) => {{
+                    let (did_change, is_final) = sampler_slider($ui, $label, $value);
+                    changed |= did_change;
+                    final_edit |= is_final;
+                }};
+            }
+            egui::Grid::new("audio_clip_sampler_grid")
+                .num_columns(3)
+                .spacing([12.0, 3.0])
+                .show(ui, |ui| {
+                    slider!(ui, "Volume", &mut slot.params[0]);
+                    slider!(ui, "Pan", &mut slot.params[1]);
+                    slider!(ui, "Speed", &mut slot.params[2]);
+                    ui.end_row();
+
+                    let mut mute = slot.params[3] >= 0.5;
+                    if ui.checkbox(&mut mute, "Mute").changed() {
+                        slot.params[3] = if mute { 1.0 } else { 0.0 };
+                        changed = true;
+                        final_edit = true;
+                    }
+                    let mut solo = slot.params[4] >= 0.5;
+                    if ui.checkbox(&mut solo, "Solo").changed() {
+                        slot.params[4] = if solo { 1.0 } else { 0.0 };
+                        changed = true;
+                        final_edit = true;
+                    }
+                    slider!(ui, "Length", &mut slot.params[5]);
+                    ui.end_row();
+
+                    slider!(ui, "Attack", &mut slot.params[6]);
+                    slider!(ui, "Decay", &mut slot.params[7]);
+                    slider!(ui, "Sustain", &mut slot.params[8]);
+                    ui.end_row();
+
+                    slider!(ui, "Release", &mut slot.params[9]);
+                    slider!(ui, "Start offset", &mut slot.params[10]);
+                    let mut reverse = slot.file.reverse;
+                    if ui.checkbox(&mut reverse, "Reverse").changed() {
+                        slot.file.reverse = reverse;
+                        changed = true;
+                        final_edit = true;
+                    }
+                    ui.end_row();
+
+                    let mut sync = slot.file.stretch_mode != 0;
+                    if ui.checkbox(&mut sync, "Time stretch / Sync").changed() {
+                        slot.file.stretch_mode = u8::from(sync);
+                        changed = true;
+                        final_edit = true;
+                    }
+                    let mut pitch = slot.file.pitch_semitones as f32;
+                    let response = ui.add(egui::Slider::new(&mut pitch, -48.0..=48.0).text("Stretch pitch"));
+                    if response.changed() {
+                        slot.file.pitch_semitones = f64::from(pitch);
+                        changed = true;
+                        final_edit |= response.drag_stopped() || !response.dragged();
+                    }
+                    let mut ratio = slot.file.stretch_ratio as f32;
+                    let response = ui.add(egui::Slider::new(&mut ratio, 0.25..=4.0).text("Stretch ratio"));
+                    if response.changed() {
+                        slot.file.stretch_ratio = f64::from(ratio);
+                        changed = true;
+                        final_edit |= response.drag_stopped() || !response.dragged();
+                    }
+                    ui.end_row();
+                });
+            ui.horizontal_wrapped(|ui| {
+                let mut overlap = slot.file.overlapping_voices;
+                if ui.checkbox(&mut overlap, "Allow overlapping voices").changed() {
+                    slot.file.overlapping_voices = overlap;
+                    changed = true;
+                    final_edit = true;
+                }
+                ui.label("Use the waveform below for fades, region edits, and sample-length adjustment.");
+            });
+        });
+    (changed, final_edit)
 }
 
 /// Draws `channel`'s audio editor in `app.regions.editor`, on the clip it holds for the channel (the app points it at the
@@ -132,7 +245,39 @@ pub fn show(state: &mut State, ui: &mut egui::Ui, app: &mut AppCtx, channel: usi
         }
         app.song_edited(true);
     }
-    let editor_rect = root.available_rect_before_wrap();
+    let remaining = root.available_rect_before_wrap();
+    let sampler_height = (remaining.height() * 0.36)
+        .clamp(110.0, 270.0)
+        .min(remaining.height() * 0.58);
+    let sampler_rect = egui::Rect::from_min_max(
+        remaining.min,
+        egui::pos2(remaining.right(), remaining.top() + sampler_height),
+    );
+    let mut sampler_ui = root.new_child(
+        UiBuilder::new()
+            .id(("audio_clip_sampler", channel))
+            .max_rect(sampler_rect),
+    );
+    if let Some(mut slot) = key.clip(app.song).and_then(|clip| clip.file.sample.as_deref().cloned()) {
+        let (changed, final_edit) = sampler_controls(&mut sampler_ui, &mut slot);
+        if changed {
+            if let Some(clip) = app.song.channels.get_mut(at.0)
+                .and_then(|channel| channel.lanes.get_mut(at.1))
+                .and_then(|lane| lane.clips.iter_mut().find(|clip| clip.id == at.2))
+            {
+                clip.file.sample = Some(Box::new(slot));
+                app.song_edited(final_edit);
+            }
+        } else if final_edit {
+            app.song_edited(true);
+        }
+    } else {
+        sampler_ui.label("AUDIO CLIP SAMPLER  •  Load a sample from the playlist clip controls.");
+    }
+    let editor_rect = egui::Rect::from_min_max(
+        egui::pos2(remaining.left(), sampler_rect.bottom()),
+        remaining.max,
+    );
     let mut ui = root.new_child(
         UiBuilder::new()
             .id(("audio_editor", channel))
