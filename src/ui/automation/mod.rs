@@ -1462,6 +1462,11 @@ fn region_op(pts: &mut Vec<Point>, op: RegionOp, range: TimeRange, p: u32, loop_
         | RegionOp::InsertSilence
         | RegionOp::Clear
         | RegionOp::Normalize
+        | RegionOp::RemoveDcOffset
+        | RegionOp::ReversePolarity
+        | RegionOp::Reverse
+        | RegionOp::FadeStereo
+        | RegionOp::SwapStereo
         | RegionOp::FadeIn
         | RegionOp::FadeOut
         | RegionOp::Section
