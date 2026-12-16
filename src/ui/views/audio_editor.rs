@@ -45,6 +45,14 @@ impl State {
 /// Draws `channel`'s audio editor in `app.regions.editor`, on the clip it holds for the channel (the app points it at the
 /// playlist's current clip, [`super::Slots::follow`], which collapses the editor once that clip is gone).
 
+fn sampler_slider(ui: &mut egui::Ui, label: &str, value: &mut f32) -> (bool, bool) {
+    let response = ui.add(egui::Slider::new(value, 0.0..=1.0).text(label));
+    (
+        response.changed(),
+        response.drag_stopped() || (response.changed() && !response.dragged()),
+    )
+}
+
 /// The audio clip's desktop-style sampler controls, alongside Honeydew's waveform/envelope editor.
 /// Returns (changed, final edit); edits are applied to the clip slot by the caller.
 fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool) {
@@ -68,20 +76,20 @@ fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool) {
             });
             ui.separator();
 
-            let mut slider = |ui: &mut egui::Ui, label: &str, value: &mut f32| {
-                let response = ui.add(egui::Slider::new(value, 0.0..=1.0).text(label));
-                if response.changed() {
-                    changed = true;
-                    final_edit |= !response.dragged() || response.drag_stopped();
-                }
-            };
+            macro_rules! slider {
+                ($ui:expr, $label:expr, $value:expr) => {{
+                    let (did_change, is_final) = sampler_slider($ui, $label, $value);
+                    changed |= did_change;
+                    final_edit |= is_final;
+                }};
+            }
             egui::Grid::new("audio_clip_sampler_grid")
                 .num_columns(3)
                 .spacing([12.0, 3.0])
                 .show(ui, |ui| {
-                    slider(ui, "Volume", &mut slot.params[0]);
-                    slider(ui, "Pan", &mut slot.params[1]);
-                    slider(ui, "Speed", &mut slot.params[2]);
+                    slider!(ui, "Volume", &mut slot.params[0]);
+                    slider!(ui, "Pan", &mut slot.params[1]);
+                    slider!(ui, "Speed", &mut slot.params[2]);
                     ui.end_row();
 
                     let mut mute = slot.params[3] >= 0.5;
@@ -98,16 +106,16 @@ fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool) {
                         changed = true;
                         final_edit = true;
                     }
-                    slider(ui, "Length", &mut slot.params[5]);
+                    slider!(ui, "Length", &mut slot.params[5]);
                     ui.end_row();
 
-                    slider(ui, "Attack", &mut slot.params[6]);
-                    slider(ui, "Decay", &mut slot.params[7]);
-                    slider(ui, "Sustain", &mut slot.params[8]);
+                    slider!(ui, "Attack", &mut slot.params[6]);
+                    slider!(ui, "Decay", &mut slot.params[7]);
+                    slider!(ui, "Sustain", &mut slot.params[8]);
                     ui.end_row();
 
-                    slider(ui, "Release", &mut slot.params[9]);
-                    slider(ui, "Start offset", &mut slot.params[10]);
+                    slider!(ui, "Release", &mut slot.params[9]);
+                    slider!(ui, "Start offset", &mut slot.params[10]);
                     let mut reverse = slot.file.reverse;
                     let response = ui.checkbox(&mut reverse, "Reverse");
                     if response.changed() {
@@ -190,10 +198,15 @@ pub fn show(state: &mut State, ui: &mut egui::Ui, app: &mut AppCtx, channel: usi
     if let Some(mut slot) = slot {
         let (changed, final_edit) = sampler_controls(&mut sampler_ui, &mut slot);
         if changed {
-            if let Some(clip) = key.clip_mut(app.song) {
+            if let Some(clip) = app.song.channels.get_mut(at.0)
+                .and_then(|channel| channel.lanes.get_mut(at.1))
+                .and_then(|lane| lane.clips.iter_mut().find(|clip| clip.id == at.2))
+            {
                 clip.file.sample = Some(Box::new(slot));
                 app.song_edited(final_edit);
             }
+        } else if final_edit {
+            app.song_edited(true);
         }
     } else {
         sampler_ui.label("AUDIO CLIP SAMPLER  •  Load a sample from the playlist clip controls.");
