@@ -99,6 +99,8 @@ pub enum RegionOp {
     InsertSilence,
     Clear,
     Normalize,
+    RemoveDcOffset,
+    ReversePolarity,
     FadeIn,
     FadeOut,
     /// The playlist's own last item (#80): the range's song section, in its dialog ([`crate::ui::sections`]).
