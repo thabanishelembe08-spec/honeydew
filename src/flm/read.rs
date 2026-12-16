@@ -709,6 +709,17 @@ impl Reader {
                 }
                 b"HPCH" => slot.file.clip_pitch_semitones = child.reader().f64_or(0.0).clamp(-48.0, 48.0),
                 b"HPRG" => slot.file.clip_pitch_range = child.reader().u8_or(2).clamp(1, 48),
+                b"HPLO" => {
+                    let mut reader = child.reader();
+                    slot.file.loop_points = reader.u8_or(0) != 0;
+                    slot.file.ping_pong = reader.u8_or(0) != 0;
+                    slot.file.loop_start = reader.f32_or(0.0).clamp(0.0, 1.0);
+                    slot.file.loop_end = reader.f32_or(1.0).clamp(0.0, 1.0);
+                    if slot.file.loop_end <= slot.file.loop_start {
+                        slot.file.loop_end = 1.0;
+                        slot.file.loop_start = 0.0;
+                    }
+                }
                 b"PTH1" => slot.file.path = child.reader().content_path16().ok().filter(writable),
                 b"PATH" => {
                     slot.file.path = child.reader().content_path::<2048>().ok().filter(writable)

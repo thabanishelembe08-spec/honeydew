@@ -186,6 +186,32 @@ fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool, O
                         changed = true;
                         final_edit = true;
                     }
+                    let mut loop_points = slot.file.loop_points;
+                    if ui.checkbox(&mut loop_points, "Use loop points").changed() {
+                        slot.file.loop_points = loop_points;
+                        changed = true;
+                        final_edit = true;
+                    }
+                    let mut ping_pong = slot.file.ping_pong;
+                    if ui.checkbox(&mut ping_pong, "Ping-pong loop").changed() {
+                        slot.file.ping_pong = ping_pong;
+                        changed = true;
+                        final_edit = true;
+                    }
+                    if slot.file.loop_points {
+                        let start = ui.add(egui::Slider::new(&mut slot.file.loop_start, 0.0..=0.99).text("Loop start"));
+                        if start.changed() {
+                            slot.file.loop_start = slot.file.loop_start.min(slot.file.loop_end - 0.01);
+                            changed = true;
+                            final_edit |= start.drag_stopped() || !start.dragged();
+                        }
+                        let end = ui.add(egui::Slider::new(&mut slot.file.loop_end, 0.01..=1.0).text("Loop end"));
+                        if end.changed() {
+                            slot.file.loop_end = slot.file.loop_end.max(slot.file.loop_start + 0.01);
+                            changed = true;
+                            final_edit |= end.drag_stopped() || !end.dragged();
+                        }
+                    }
                 });
             });
             ui.group(|ui| {

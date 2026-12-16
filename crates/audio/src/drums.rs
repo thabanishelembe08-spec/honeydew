@@ -215,6 +215,13 @@ enum Stage {
     Fade,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct LoopSettings {
+    start: f32,
+    end: f32,
+    ping_pong: bool,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 struct Voice {
     active: bool,
@@ -228,6 +235,8 @@ struct Voice {
     reverse: bool,
     /// The hit's pitch ratio.
     pitch: f64,
+    /// Whether this voice is currently travelling backward in a ping-pong loop.
+    loop_backwards: bool,
     /// Velocity × the hit pan, left and right.
     gain: [f32; 2],
     /// Output frames since the start, for the Length gate.
@@ -240,6 +249,8 @@ pub struct PadSampler {
     voices: Vec<Voice>,
     /// Per-pad playback pitch ratio (used by audio clips independently of STR1).
     pitch: Vec<f64>,
+    /// Per-pad loop settings, set by the host before audio processing.
+    loops: Vec<Option<LoopSettings>>,
     /// The channel Pitch Bend ratio 2^w.
     bend: f64,
     sample_rate: f32,
@@ -253,6 +264,7 @@ impl PadSampler {
         Self {
             voices: vec![Voice::default(); pads.len() * VOICES_PER_PAD],
             pitch: vec![1.0; pads.len()],
+            loops: vec![None; pads.len()],
             soloed: pads.iter().any(|p| p.params[SOLO] > 0.5),
             pads,
             bend: 1.0,
@@ -322,6 +334,18 @@ impl PadSampler {
         }
     }
 
+    /// Enables or disables a pad's normalized loop interval and optional ping-pong playback.
+    /// Invalid ranges are ignored; loop settings are read without allocation on the audio thread.
+    pub fn set_loop(&mut self, pad: usize, enabled: bool, start: f32, end: f32, ping_pong: bool) {
+        if let Some(loop_settings) = self.loops.get_mut(pad) {
+            if enabled && start.is_finite() && end.is_finite() && 0.0 <= start && start < end && end <= 1.0 {
+                *loop_settings = Some(LoopSettings { start, end, ping_pong });
+            } else {
+                *loop_settings = None;
+            }
+        }
+    }
+
     /// A hit on `pad`: `velocity` is linear amplitude, `pan` the hit pan 0..1 (0.5 centre), `pitch` a ratio
     /// ([`hit_pitch`]). It chokes the pad's cut group, then starts a voice.
     pub fn hit(&mut self, pad: usize, velocity: f32, pan: f32, pitch: f32) {
@@ -364,6 +388,7 @@ impl PadSampler {
             pos: ((sample_start_seconds(params[SAMPLE_START]) + offset) * f64::from(rate)).round(),
             reverse,
             pitch: f64::from(pitch),
+            loop_backwards: false,
             gain: [
                 velocity * (2.0 - 2.0 * pan).min(1.0),
                 velocity * (2.0 * pan).min(1.0),
@@ -486,6 +511,7 @@ impl PadSampler {
             (params[LENGTH] > 0.0).then(|| (frames as f64 * f64::from(params[LENGTH])) as u64);
         let last = frames as f64 - 1.0;
         let data = sample.channels();
+        let loop_settings = self.loops[pad];
         let voices = &mut self.voices[pad * VOICES_PER_PAD..][..VOICES_PER_PAD];
         for voice in voices.iter_mut().filter(|v| v.active) {
             for (l, r) in left.iter_mut().zip(right.iter_mut()) {
@@ -515,7 +541,49 @@ impl PadSampler {
                 let (reverse, pos) = (voice.reverse, voice.pos);
                 *l += read(data[0], frames, pos, reverse) * voice.env * voice.gain[0] * out[0];
                 *r += read(data[1], frames, pos, reverse) * voice.env * voice.gain[1] * out[1];
-                voice.pos += step * voice.pitch;
+                let advance = step * voice.pitch;
+                if let Some(loop_settings) = loop_settings {
+                    let (start, end) = if reverse {
+                        (1.0 - loop_settings.end, 1.0 - loop_settings.start)
+                    } else {
+                        (loop_settings.start, loop_settings.end)
+                    };
+                    let (start, end) = (f64::from(start) * frames as f64, f64::from(end) * frames as f64);
+                    let span = end - start;
+                    if span > 0.0 {
+                        if loop_settings.ping_pong {
+                            let next = voice.pos + advance;
+                            if voice.pos < start && next < start {
+                                voice.pos = next;
+                            } else {
+                                let phase = if voice.loop_backwards {
+                                    2.0 * span - (voice.pos - start)
+                                } else {
+                                    voice.pos - start
+                                };
+                                let phase = (phase + advance).rem_euclid(2.0 * span);
+                                if phase < span {
+                                    voice.pos = start + phase;
+                                    voice.loop_backwards = false;
+                                } else {
+                                    voice.pos = end - (phase - span);
+                                    voice.loop_backwards = true;
+                                }
+                            }
+                        } else {
+                            let next = voice.pos + advance;
+                            if next >= end {
+                                voice.pos = start + (next - end).rem_euclid(span);
+                            } else {
+                                voice.pos = next;
+                            }
+                        }
+                    } else {
+                        voice.pos += advance;
+                    }
+                } else {
+                    voice.pos += advance;
+                }
                 voice.age += 1;
             }
         }
