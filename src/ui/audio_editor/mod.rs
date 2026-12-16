@@ -338,6 +338,18 @@ fn envelope_op(pts: &mut Vec<Point>, op: RegionOp, r: TimeRange, playhead: u32, 
         RegionOp::Clear | RegionOp::Delete => points::delete(pts, s, e),
         RegionOp::DeleteSpace => points::delete_space(pts, s, e),
         RegionOp::Trim => points::trim(pts, s, e, loop_end),
+        RegionOp::Normalize
+        | RegionOp::RemoveDcOffset
+        | RegionOp::ReversePolarity
+        | RegionOp::FadeStereo
+        | RegionOp::SwapStereo
+        | RegionOp::FadeIn
+        | RegionOp::FadeOut
+        | RegionOp::Deselect
+        | RegionOp::SnapToScale
+        | RegionOp::GuessScale
+        | RegionOp::Section
+        | RegionOp::DetectKey => {},
         _ => {}
     }
 }
