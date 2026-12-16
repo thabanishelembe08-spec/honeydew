@@ -191,6 +191,34 @@ pub fn reverse_polarity(ch: &mut [Vec<f32>], range: Range<usize>) {
     }
 }
 
+/// Linearly fades stereo energy from the left channel to the right channel across the selected range.
+pub fn fade_stereo(ch: &mut [Vec<f32>], range: Range<usize>) {
+    if ch.len() < 2 {
+        return;
+    }
+    let range = clamped(ch, range);
+    let length = range.len().saturating_sub(1).max(1) as f32;
+    for (offset, frame) in range.enumerate() {
+        let right_gain = offset as f32 / length;
+        let left_gain = 1.0 - right_gain;
+        ch[0][frame] *= left_gain;
+        ch[1][frame] *= right_gain;
+    }
+}
+
+/// Swap the left and right channels in the selected range.
+pub fn swap_stereo(ch: &mut [Vec<f32>], range: Range<usize>) {
+    if ch.len() < 2 {
+        return;
+    }
+    let range = clamped(ch, range);
+    for frame in range {
+        let (left, right) = (ch[0][frame], ch[1][frame]);
+        ch[0][frame] = right;
+        ch[1][frame] = left;
+    }
+}
+
 pub fn summarize(samples: &[f32]) -> Vec<(f32, f32)> {
     (samples.chunks(SUMMARY_FRAMES))
         .map(|c| (c.iter()).fold((c[0], c[0]), |(a, b), &s| (a.min(s), b.max(s))))
