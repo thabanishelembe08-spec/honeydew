@@ -182,6 +182,15 @@ pub fn remove_dc_offset(ch: &mut [Vec<f32>], range: Range<usize>) {
 }
 
 /// Invert selected frames' polarity on every channel.
+/// Reverse the selected range independently in every channel.
+pub fn reverse(ch: &mut [Vec<f32>], range: Range<usize>) {
+    let range = clamped(ch, range);
+    for channel in ch {
+        channel[range.clone()].reverse();
+    }
+}
+
+/// Invert selected frames' polarity on every channel.
 pub fn reverse_polarity(ch: &mut [Vec<f32>], range: Range<usize>) {
     let range = clamped(ch, range);
     for channel in ch {

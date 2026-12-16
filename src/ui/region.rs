@@ -101,6 +101,7 @@ pub enum RegionOp {
     Normalize,
     RemoveDcOffset,
     ReversePolarity,
+    Reverse,
     FadeStereo,
     SwapStereo,
     FadeIn,
@@ -376,6 +377,7 @@ fn apply<T: Item>(items: &mut Vec<T>, op: RegionOp, range: TimeRange, playhead: 
         | RegionOp::Normalize
         | RegionOp::RemoveDcOffset
         | RegionOp::ReversePolarity
+        | RegionOp::Reverse
         | RegionOp::FadeStereo
         | RegionOp::SwapStereo
         | RegionOp::FadeIn

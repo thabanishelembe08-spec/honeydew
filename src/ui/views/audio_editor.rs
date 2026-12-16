@@ -180,6 +180,9 @@ fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool, O
                     if ui.button("Reverse polarity").clicked() {
                         sample_op = Some(RegionOp::ReversePolarity);
                     }
+                    if ui.button("Reverse sample").clicked() {
+                        sample_op = Some(RegionOp::Reverse);
+                    }
                     if ui.button("Fade stereo").clicked() {
                         sample_op = Some(RegionOp::FadeStereo);
                     }

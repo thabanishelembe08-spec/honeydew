@@ -341,6 +341,7 @@ fn envelope_op(pts: &mut Vec<Point>, op: RegionOp, r: TimeRange, playhead: u32, 
         RegionOp::Normalize
         | RegionOp::RemoveDcOffset
         | RegionOp::ReversePolarity
+        | RegionOp::Reverse
         | RegionOp::FadeStereo
         | RegionOp::SwapStereo
         | RegionOp::FadeIn

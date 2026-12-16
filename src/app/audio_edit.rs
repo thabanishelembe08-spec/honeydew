@@ -135,6 +135,7 @@ pub fn edit_frames(
         RegionOp::Normalize => ops::normalize(&mut ch, s..e),
         RegionOp::RemoveDcOffset => ops::remove_dc_offset(&mut ch, s..e),
         RegionOp::ReversePolarity => ops::reverse_polarity(&mut ch, s..e),
+        RegionOp::Reverse => ops::reverse(&mut ch, s..e),
         RegionOp::FadeStereo => ops::fade_stereo(&mut ch, s..e),
         RegionOp::SwapStereo => ops::swap_stereo(&mut ch, s..e),
         RegionOp::FadeIn => ops::fade_in(&mut ch, s..e),
