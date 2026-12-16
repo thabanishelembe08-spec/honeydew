@@ -372,6 +372,8 @@ fn apply<T: Item>(items: &mut Vec<T>, op: RegionOp, range: TimeRange, playhead: 
         | RegionOp::InsertSilence
         | RegionOp::Clear
         | RegionOp::Normalize
+        | RegionOp::RemoveDcOffset
+        | RegionOp::ReversePolarity
         | RegionOp::FadeIn
         | RegionOp::FadeOut
         | RegionOp::Section
