@@ -166,26 +166,36 @@ fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool, O
                 });
                 columns[1].group(|ui| {
                     ui.strong("Time stretching");
-                    let mut sync = slot.file.stretch_mode != 0;
-                    if ui.checkbox(&mut sync, "Sync / stretch").changed() {
-                        slot.file.stretch_mode = u8::from(sync);
-                        changed = true;
-                        final_edit = true;
-                    }
-                    let mut pitch = slot.file.pitch_semitones as f32;
-                    let response = ui.add(egui::Slider::new(&mut pitch, -48.0..=48.0).text("Pitch"));
-                    if response.changed() {
-                        slot.file.pitch_semitones = f64::from(pitch);
-                        changed = true;
-                        final_edit |= response.drag_stopped() || !response.dragged();
-                    }
-                    let mut ratio = slot.file.stretch_ratio as f32;
-                    let response = ui.add(egui::Slider::new(&mut ratio, 0.25..=4.0).text("Time"));
-                    if response.changed() {
-                        slot.file.stretch_ratio = f64::from(ratio);
-                        changed = true;
-                        final_edit |= response.drag_stopped() || !response.dragged();
-                    }
+                    ui.horizontal(|ui| {
+                        ui.label("Mode");
+                        let mode = if slot.file.stretch_mode == 0 { "Auto" } else { "e3 generic" };
+                        egui::ComboBox::from_id_salt("audio_clip_stretch_mode")
+                            .selected_text(mode)
+                            .show_ui(ui, |ui| {
+                                for (value, label) in [(0_u8, "Auto"), (1_u8, "e3 generic")] {
+                                    if ui.selectable_value(&mut slot.file.stretch_mode, value, label).changed() {
+                                        changed = true;
+                                        final_edit = true;
+                                    }
+                                }
+                            });
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        let mut pitch = ((slot.file.pitch_semitones as f32 + 48.0) / 96.0).clamp(0.0, 1.0);
+                        let (did_change, is_final) = sampler_knob(ui, "PITCH", &mut pitch);
+                        if did_change {
+                            slot.file.pitch_semitones = f64::from(pitch * 96.0 - 48.0);
+                            changed = true;
+                        }
+                        final_edit |= is_final;
+                        let mut ratio = ((slot.file.stretch_ratio as f32 - 0.25) / 3.75).clamp(0.0, 1.0);
+                        let (did_change, is_final) = sampler_knob(ui, "MUL", &mut ratio);
+                        if did_change {
+                            slot.file.stretch_ratio = f64::from(0.25 + ratio * 3.75);
+                            changed = true;
+                        }
+                        final_edit |= is_final;
+                    });
                 });
                 columns[2].group(|ui| {
                     ui.strong("Playback");
@@ -221,18 +231,22 @@ fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool, O
                         final_edit = true;
                     }
                     if slot.file.loop_points {
-                        let start = ui.add(egui::Slider::new(&mut slot.file.loop_start, 0.0..=0.99).text("Loop start"));
-                        if start.changed() {
-                            slot.file.loop_start = slot.file.loop_start.min(slot.file.loop_end - 0.01);
-                            changed = true;
-                            final_edit |= start.drag_stopped() || !start.dragged();
-                        }
-                        let end = ui.add(egui::Slider::new(&mut slot.file.loop_end, 0.01..=1.0).text("Loop end"));
-                        if end.changed() {
-                            slot.file.loop_end = slot.file.loop_end.max(slot.file.loop_start + 0.01);
-                            changed = true;
-                            final_edit |= end.drag_stopped() || !end.dragged();
-                        }
+                        ui.horizontal_wrapped(|ui| {
+                            let (did_change, is_final) =
+                                sampler_knob(ui, "LOOP IN", &mut slot.file.loop_start);
+                            if did_change {
+                                slot.file.loop_start = slot.file.loop_start.min(slot.file.loop_end - 0.01).max(0.0);
+                                changed = true;
+                            }
+                            final_edit |= is_final;
+                            let (did_change, is_final) =
+                                sampler_knob(ui, "LOOP OUT", &mut slot.file.loop_end);
+                            if did_change {
+                                slot.file.loop_end = slot.file.loop_end.max(slot.file.loop_start + 0.01).min(1.0);
+                                changed = true;
+                            }
+                            final_edit |= is_final;
+                        });
                     }
                 });
             });
