@@ -104,7 +104,7 @@ fn sampler_slider(ui: &mut egui::Ui, label: &str, value: &mut f32) -> (bool, boo
 /// The audio clip's sampler settings, alongside Honeydew's waveform and envelope editor.
 /// Draws the functional controls Honeydew currently maps to an audio clip's sampler slot.
 /// Draws the audio clip sampler controls and returns any destructive sample operation requested.
-fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot, frames: usize, loop_frames: Option<(u32, u32)>, show_slice_markers: bool) -> (bool, bool, Option<RegionOp>, bool, bool) {
+fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot, frames: usize, loop_frames: Option<(u32, u32)>, show_slice_markers: bool) -> (bool, bool, Option<RegionOp>, bool) {
     let (mut changed, mut final_edit, mut sample_op) = (false, false, None);
     let mut import_regions = false;
     let mut show_slice_markers = show_slice_markers;
@@ -314,7 +314,7 @@ fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot, frames: usize, lo
                 });
             });
         });
-    (changed, final_edit, sample_op, import_regions, show_slice_markers)
+    (changed, final_edit, sample_op, show_slice_markers)
 }
 
 /// Draws `channel`'s audio editor in `app.regions.editor`, on the clip it holds for the channel (the app points it at the
@@ -422,7 +422,7 @@ pub fn show(state: &mut State, ui: &mut egui::Ui, app: &mut AppCtx, channel: usi
     );
     if let Some(mut slot) = key.clip(app.song).and_then(|clip| clip.file.sample.as_deref().cloned()) {
         let loop_frames = sample.as_ref().and_then(|wave| wave.data.meta.loop_frames);
-        let (changed, final_edit, sample_op, regions_loaded, show_slice_markers) =
+        let (changed, final_edit, sample_op, show_slice_markers) =
             sampler_controls(&mut sampler_ui, &mut slot, sample.as_ref().map_or(0, |wave| wave.data.frames()), loop_frames, state.editor.show_slice_markers);
         state.editor.show_slice_markers = show_slice_markers;
         if let Some(op) = sample_op {
