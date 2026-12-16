@@ -567,6 +567,11 @@ impl PadSampler {
                         (loop_settings.start, loop_settings.end)
                     };
                     let (start, end) = (f64::from(start) * frames as f64, f64::from(end) * frames as f64);
+                    let end = if loop_settings.ping_pong {
+                        (end - 1.0).max(start)
+                    } else {
+                        end
+                    };
                     let span = end - start;
                     if span > 0.0 {
                         if loop_settings.ping_pong {
