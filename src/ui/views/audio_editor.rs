@@ -88,8 +88,9 @@ fn sampler_knob(ui: &mut egui::Ui, label: &str, value: &mut f32) -> (bool, bool)
         egui::Stroke::new(2.0, ui.visuals().text_color()));
     painter.text(egui::pos2(rect.center().x, rect.bottom() - 1.0), egui::Align2::CENTER_BOTTOM,
         label, egui::FontId::proportional(10.0), ui.visuals().text_color());
+    let final_edit = response.drag_stopped() || (response.changed() && !response.dragged());
     response.on_hover_text(format!("{label}: {:.3}", *value));
-    (*value != before, response.drag_stopped() || (response.changed() && !response.dragged()))
+    (*value != before, final_edit)
 }
 
 fn sampler_slider(ui: &mut egui::Ui, label: &str, value: &mut f32) -> (bool, bool) {
