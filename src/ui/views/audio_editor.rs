@@ -180,6 +180,31 @@ fn sampler_controls(ui: &mut egui::Ui, slot: &mut SamplerSlot) -> (bool, bool) {
 
 /// Draws `channel`'s audio editor in `app.regions.editor`, on the clip it holds for the channel (the app points it at the
 /// playlist's current clip, [`super::Slots::follow`], which collapses the editor once that clip is gone).
+/// Splits the audio editor into its PITCH strip, sampler panel, and waveform editor.
+pub(crate) fn sampler_layout(area: egui::Rect) -> (egui::Rect, egui::Rect, egui::Rect) {
+    let pitch_height = 42.0_f32.min(area.height() * 0.2);
+    let pitch = egui::Rect::from_min_max(
+        area.min,
+        egui::pos2(area.right(), area.top() + pitch_height),
+    );
+    let remaining = egui::Rect::from_min_max(
+        egui::pos2(area.left(), pitch.bottom()),
+        area.max,
+    );
+    let sampler_height = (remaining.height() * 0.36)
+        .clamp(110.0, 270.0)
+        .min(remaining.height() * 0.58);
+    let sampler = egui::Rect::from_min_max(
+        remaining.min,
+        egui::pos2(remaining.right(), remaining.top() + sampler_height),
+    );
+    let waveform = egui::Rect::from_min_max(
+        egui::pos2(remaining.left(), sampler.bottom()),
+        remaining.max,
+    );
+    (pitch, sampler, waveform)
+}
+
 pub fn show(state: &mut State, ui: &mut egui::Ui, app: &mut AppCtx, channel: usize) -> Option<Nav> {
     let Some(key) = state.current(app.song, channel) else {
         state.clips.remove(&channel);
@@ -198,17 +223,23 @@ pub fn show(state: &mut State, ui: &mut egui::Ui, app: &mut AppCtx, channel: usi
         previewing: app.previewing,
         covered: app.covered,
     };
+    let (pitch_rect, sampler_rect, editor_rect) = sampler_layout(app.regions.editor);
     let mut root = ui.new_child(
         UiBuilder::new()
             .id(("audio_editor_controls", channel))
             .max_rect(app.regions.editor),
+    );
+    let mut pitch_ui = root.new_child(
+        UiBuilder::new()
+            .id(("audio_clip_pitch_controls", channel))
+            .max_rect(pitch_rect),
     );
     let mut pitch_changed = false;
     if let Some(slot) = app.song.channels[at.0].lanes[at.1].clips.iter_mut()
         .find(|clip| clip.id == at.2)
         .and_then(|clip| clip.file.sample.as_deref_mut())
     {
-        root.horizontal(|ui| {
+        pitch_ui.horizontal(|ui| {
             ui.label("PITCH");
             let range = f64::from(slot.file.clip_pitch_range.clamp(1, 48));
             pitch_changed |= pitch_knob(ui, Id::new(("audio_clip_pitch", at.0, at.1, at.2)),
@@ -245,14 +276,6 @@ pub fn show(state: &mut State, ui: &mut egui::Ui, app: &mut AppCtx, channel: usi
         }
         app.song_edited(true);
     }
-    let remaining = root.available_rect_before_wrap();
-    let sampler_height = (remaining.height() * 0.36)
-        .clamp(110.0, 270.0)
-        .min(remaining.height() * 0.58);
-    let sampler_rect = egui::Rect::from_min_max(
-        remaining.min,
-        egui::pos2(remaining.right(), remaining.top() + sampler_height),
-    );
     let mut sampler_ui = root.new_child(
         UiBuilder::new()
             .id(("audio_clip_sampler", channel))
@@ -274,10 +297,6 @@ pub fn show(state: &mut State, ui: &mut egui::Ui, app: &mut AppCtx, channel: usi
     } else {
         sampler_ui.label("AUDIO CLIP SAMPLER  •  Load a sample from the playlist clip controls.");
     }
-    let editor_rect = egui::Rect::from_min_max(
-        egui::pos2(remaining.left(), sampler_rect.bottom()),
-        remaining.max,
-    );
     let mut ui = root.new_child(
         UiBuilder::new()
             .id(("audio_editor", channel))
